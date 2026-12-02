@@ -86,9 +86,19 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--em);outline-off
 .modal .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .note{background:var(--pk);color:var(--pkink);border-radius:12px;padding:10px 14px;font-size:14px;display:none}
 .note.on{display:block}
+.ck{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;margin-top:14px;cursor:pointer}
+.ck input{width:22px;height:22px;min-height:0;accent-color:var(--em)}
+table.sum{width:100%;border-collapse:collapse;font-size:15px}
+.sum th{text-align:right;font-size:13px;color:var(--mute);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+.sum th:first-child,.sum td:first-child{text-align:left}
+.sum td{text-align:right;padding:12px 8px;border-bottom:1px solid var(--line);white-space:nowrap;font-family:"Schibsted Grotesk","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
+.sum tr[data-m]{cursor:pointer}.sum tr[data-m]:hover td{background:var(--line)}
+.sum tr.cur td{font-weight:700}
+.sum .over{color:var(--red)}
 .hint{margin:0 0 12px;color:var(--mute);font-size:14px}
 .bk{display:flex;gap:10px;flex-wrap:wrap}
 textarea{width:100%;font:inherit;font-size:14px;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+@media(max-width:600px){.sum thead{display:none}.sum tr{display:grid;grid-template-columns:1fr 1fr;padding:10px 0;border-bottom:1px solid var(--line)}.sum td{border:0;padding:2px 0;text-align:left}.sum td:first-child{grid-column:1/-1;font-family:"Noto Sans KR",sans-serif;font-size:16px}.sum td:not(:first-child)::before{content:attr(data-l)' ';color:var(--mute);font-size:13px;font-family:"Noto Sans KR",sans-serif}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -112,7 +122,7 @@ textarea{width:100%;font:inherit;font-size:14px;padding:12px;border-radius:12px;
       <span>쓴 돈 <b class="num" id="spent">0원</b></span>
       <span>총금액 <b class="num" id="total">0원</b></span>
     </div>
-    <button class="btn ghost" id="openSetup" type="button">매월 총금액 설정</button>
+    <button class="btn ghost" id="openSetup" type="button">총금액 설정</button>
   </section>
 
   <section class="card">
@@ -127,7 +137,7 @@ textarea{width:100%;font:inherit;font-size:14px;padding:12px;border-radius:12px;
       <label for="date">날짜</label>
       <input id="date" type="date">
       <div class="err" id="addErr"></div>
-      <button class="btn full-w" type="submit">차감하기</button>
+      <button class="btn full-w" type="button" id="addBtn">차감하기</button>
     </form>
   </section>
 
@@ -140,6 +150,12 @@ textarea{width:100%;font:inherit;font-size:14px;padding:12px;border-radius:12px;
     <h2>사용 내역</h2>
     <div class="filter" id="filter"></div>
     <ul class="list" id="list"></ul>
+  </section>
+
+  <section class="card full">
+    <h2>월별 요약</h2>
+    <p class="hint">달을 누르면 그 달 내역으로 이동합니다.</p>
+    <table class="sum stack"><thead><tr><th>달</th><th>총금액</th><th>쓴 돈</th><th>남은 돈</th></tr></thead><tbody id="sumBody"></tbody></table>
   </section>
 
   <section class="card full">
@@ -160,14 +176,15 @@ textarea{width:100%;font:inherit;font-size:14px;padding:12px;border-radius:12px;
 
 <div class="modal" id="setup" role="dialog" aria-modal="true" aria-labelledby="setupT">
   <form class="box" id="setupForm" novalidate>
-    <h2 id="setupT">매월 총금액</h2>
-    <p>한 달 동안 쓸 생활비를 적어 주세요. 매달 1일에 이 금액으로 자동으로 새로 시작합니다.</p>
-    <label for="sTotal">매월 총금액</label>
+    <h2 id="setupT">총금액</h2>
+    <p id="setupP">이 달에 쓸 생활비를 적어 주세요.</p>
+    <label for="sTotal" id="sLbl">총금액</label>
     <input id="sTotal" class="amt" inputmode="numeric" autocomplete="off" placeholder="0">
+    <label class="ck"><input type="checkbox" id="sKeep" checked> 다음 달부터도 이 금액으로 시작</label>
     <div class="err" id="setupErr"></div>
     <div class="acts">
       <button class="btn ghost" type="button" id="cancelSetup">닫기</button>
-      <button class="btn" type="submit">저장</button>
+      <button class="btn" type="button" id="saveBtn">저장</button>
     </div>
   </form>
 </div>
@@ -191,9 +208,12 @@ const queues={};
 const q=(k,fn)=>(queues[k]=(queues[k]||Promise.resolve()).then(fn).catch(()=>{$('sync').textContent='저장 실패 — 잠시 후 다시 시도해 주세요'}));
 
 // local store: {total, months:{ym:[items]}}
-let local={total:0,months:{}};
+let local={total:0,months:{},budgets:{}};
 try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&s.months)local=s}catch(e){}
 try{const o=JSON.parse(localStorage.getItem(LS1)||'null');if(o&&Array.isArray(o.items)&&!local.total){local.total=o.total||0;o.items.forEach(i=>{const k=(i.date||today()).slice(0,7);(local.months[k]=local.months[k]||[]).push(i)});localStorage.removeItem(LS1)}}catch(e){}
+if(!local.budgets)local.budgets={};
+const budgetFor=ym=>local.budgets[ym]!==undefined?local.budgets[ym]:local.total;
+const freeze=()=>{const n=thisMonth();if(local.total&&local.budgets[n]===undefined){local.budgets[n]=local.total;saveLocal()}};
 const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(local))}catch(e){}};
 
 function fmtInput(el){el.addEventListener('input',()=>{const v=parseAmt(el.value);el.value=v?v.toLocaleString('ko-KR'):''})}
@@ -246,7 +266,24 @@ function render(){
     li.querySelector('.del').dataset.id=i.id;
     ul.appendChild(li);
   });
+  renderSum();
 }
+function renderSum(){
+  const ms=new Set([thisMonth(),view]);
+  Object.keys(local.months).forEach(k=>{if((local.months[k]||[]).length)ms.add(k)});
+  Object.keys(local.budgets).forEach(k=>ms.add(k));
+  const rows=[...ms].filter(k=>/^\d{4}-\d{2}$/.test(k)&&k<=thisMonth()).sort().reverse();
+  const tb=$('sumBody');tb.innerHTML='';
+  rows.forEach(k=>{
+    const arr=k===view?items:(local.months[k]||[]);
+    const sp=arr.reduce((s,i)=>s+(Number(i.amt)||0),0),bd=budgetFor(k),rm=bd-sp;
+    const tr=document.createElement('tr');tr.dataset.m=k;if(k===view)tr.className='cur';
+    const y=k.slice(0,4),m=Number(k.slice(5));
+    [[y+'년 '+m+'월',''],[won(bd),'총금액'],[won(sp),'쓴 돈'],[rm<0?'초과 '+won(-rm):won(rm),'남은 돈']].forEach(([t,l],ix)=>{const td=document.createElement('td');td.textContent=t;if(l)td.dataset.l=l;if(ix===3&&rm<0)td.className='over';tr.appendChild(td)});
+    tb.appendChild(tr);
+  });
+}
+$('sumBody').addEventListener('click',e=>{const tr=e.target.closest('tr[data-m]');if(!tr)return;showMonth(tr.dataset.m);window.scrollTo({top:0,behavior:'smooth'})});
 $('filter').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;filt=b.dataset.f;render()});
 
 const mDoc=ym=>db.doc('data/users/'+uid+'/m'+ym);
@@ -273,13 +310,12 @@ function showMonth(ym){
   if(mode==='db'){
     items=[];render();
     unsubM=mDoc(ym).onSnapshot(s=>{const d=s.exists?s.data():null;items=d&&Array.isArray(d.items)?d.items.map(i=>({...i})):[];render()},()=>{});
-  }else{items=(local.months[ym]||[]).slice();render()}
+  }else{items=(local.months[ym]||[]).slice();total=budgetFor(ym);render()}
 }
 $('prevM').addEventListener('click',()=>showMonth(shift(view,-1)));
 $('nextM').addEventListener('click',()=>{if(view<thisMonth())showMonth(shift(view,1))});
 
-$('addForm').addEventListener('submit',async e=>{
-  e.preventDefault();
+const doAdd=async()=>{
   const amt=parseAmt($('amt').value);
   if(!amt){$('addErr').textContent='금액을 적어 주세요.';$('amt').focus();return}
   $('addErr').textContent='';
@@ -288,7 +324,8 @@ $('addForm').addEventListener('submit',async e=>{
   $('amt').value='';$('place').value='';
   if(ym===view){items.push(it);render();writeMonth(ym,items);showToast(won(amt)+' 차감했습니다',null)}
   else{const arr=await readMonth(ym);arr.push(it);await writeMonth(ym,arr);showToast(mLabel(ym)+' 내역에 '+won(amt)+' 적었습니다',null)}
-});
+};
+$('addBtn').addEventListener('click',doAdd);
 
 $('list').addEventListener('click',e=>{
   const b=e.target.closest('.del');if(!b)return;
@@ -305,6 +342,10 @@ function showToast(msg,undoFn){
 }
 
 function openSetup(){
+  const first=!local.total;
+  $('setupT').textContent=first?'매월 총금액':mLabel(view)+' 총금액';
+  $('setupP').textContent=first?'한 달 동안 쓸 생활비를 적어 주세요. 매달 1일에 이 금액으로 자동으로 새로 시작합니다.':mLabel(view)+'에 쓸 생활비를 적어 주세요. 다른 달의 총금액은 바뀌지 않습니다.';
+  $('sKeep').parentElement.style.display=first?'none':'';$('sKeep').checked=view===thisMonth();
   $('sTotal').value=total?total.toLocaleString('ko-KR'):'';$('setupErr').textContent='';
   $('setup').classList.add('on');setTimeout(()=>$('sTotal').focus(),50);
 }
@@ -313,25 +354,33 @@ $('openSetup').addEventListener('click',openSetup);
 $('cancelSetup').addEventListener('click',closeSetup);
 $('setup').addEventListener('click',e=>{if(e.target===$('setup'))closeSetup()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSetup()});
-$('setupForm').addEventListener('submit',e=>{
-  e.preventDefault();const t=parseAmt($('sTotal').value);
-  if(!t){$('setupErr').textContent='매월 총금액을 적어 주세요.';return}
-  total=t;render();saveTotal();closeSetup();
+const doSave=()=>{const t=parseAmt($('sTotal').value);
+  if(!t){$('setupErr').textContent='총금액을 적어 주세요.';return}
+  const first=!local.total;
+  local.budgets[view]=t;
+  if(first||$('sKeep').checked)local.total=t;
+  saveLocal();freeze();total=t;render();closeSetup();
+};
+$('saveBtn').addEventListener('click',doSave);
+// 엔터로도 저장·차감, 폼 제출은 막기
+[['addForm',doAdd],['setupForm',doSave]].forEach(([id,fn])=>{
+  $(id).addEventListener('submit',e=>{e.preventDefault();fn()});
+  $(id).addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type!=='checkbox'){e.preventDefault();fn()}});
 });
 
 // 자정을 넘겨 달이 바뀌면 새 달로 자동 이동
 let lastNow=thisMonth();
-setInterval(()=>{const n=thisMonth();if(n!==lastNow){const wasCur=view===lastNow;lastNow=n;$('date').value=today();if(wasCur)showMonth(n)}},60000);
+setInterval(()=>{const n=thisMonth();if(n!==lastNow){const wasCur=view===lastNow;lastNow=n;freeze();$('date').value=today();if(wasCur)showMonth(n)}},60000);
 
 chips();
-total=local.total||0;
+freeze();
 showMonth(view);
 const setupT=setTimeout(()=>{if(!total)openSetup()},1500);
 
 $('sync').textContent='이 핸드폰에 저장됨';
 
 // 백업
-const dump=()=>JSON.stringify({app:'생활비',v:2,total:local.total,months:local.months});
+const dump=()=>JSON.stringify({app:'생활비',v:3,total:local.total,months:local.months,budgets:local.budgets});
 $('bkCopy').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(dump());showToast('백업 내용을 복사했습니다',null)}
   catch(e){$('bkText').value=dump();$('bkText').select();showToast('아래 칸의 내용을 길게 눌러 복사하세요',null)}
@@ -347,7 +396,7 @@ $('bkRestore').addEventListener('click',()=>{
   if(!d||typeof d.months!=='object'){$('bkErr').textContent='생활비 백업 내용이 아닙니다.';return}
   if(!b.dataset.arm){b.dataset.arm='1';b.textContent='한 번 더 누르면 지금 기록을 백업으로 바꿉니다';$('bkErr').textContent='';return}
   b.dataset.arm='';b.textContent='복원';
-  local={total:Number(d.total)||0,months:d.months};saveLocal();total=local.total;$('bkText').value='';$('bkErr').textContent='';
+  local={total:Number(d.total)||0,months:d.months,budgets:(d.budgets&&typeof d.budgets==='object')?d.budgets:{}};saveLocal();freeze();$('bkText').value='';$('bkErr').textContent='';
   showMonth(thisMonth());showToast('백업을 복원했습니다',null);
 });
 
